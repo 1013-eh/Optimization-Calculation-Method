@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>IRRIGO - Optimisation</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Outfit:wght@300;400;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+
+<div class="hero-bar">
+<!--  <span class="hero-icon">∑</span>-->
+  <h1><span class="accent">Optimization </span>Calculation Method</h1>
+  <p class="subtitle">Maximizing your profit , Minimizing your resources</p>
+</div>
+
+<main class="container">
+
+  <!-- MODE SELECTOR -->
+  <section class="card mode-card">
+    <h2 class="card-title">Optimization Type</h2>
+    <div class="mode-toggle">
+      <button class="mode-btn active" id="btn-max" onclick="setMode('max')">
+        <span class="mode-icon">↑</span> Maximization
+      </button>
+      <button class="mode-btn" id="btn-min" onclick="setMode('min')">
+        <span class="mode-icon">↓</span> Minimization
+      </button>
+    </div>
+  </section>
+
+  <!-- SETUP -->
+  <section class="card">
+    <h2 class="card-title">Problem Setup</h2>
+    <div class="setup-row">
+      <div class="setup-field">
+        <label>Variables</label>
+        <input type="number" id="n_vars" value="2" min="2" max="6" />
+      </div>
+      <div class="setup-field">
+        <label>Constraints</label>
+        <input type="number" id="n_cons" value="3" min="1" max="8" />
+      </div>
+      <button class="btn-generate" onclick="generateForm()">Generate ▶</button>
+    </div>
+  </section>
+
+  <!-- DYNAMIC FORM -->
+  <section class="card" id="problem-form" style="display:none">
+    <h2 class="card-title">Enter Your Problem</h2>
+
+    <div class="objective-section">
+      <label class="obj-label"><span id="mode-label">Max</span> Z =</label>
+      <div id="obj-inputs" class="obj-inputs"></div>
+    </div>
+
+    <div class="constraints-section">
+      <h3>Subject to constraints</h3>
+      <div id="constraint-inputs"></div>
+      <p class="nonneg">and x₁, x₂, … ≥ 0</p>
+    </div>
+
+    <button class="btn-solve" onclick="solveProblem()">
+      <span>Solve</span> <span class="btn-arrow">→</span>
+    </button>
+  </section>
+
+  <!-- LOADING -->
+  <div id="loading" style="display:none" class="loading-bar">
+    <div class="spinner"></div> Solving…
+  </div>
+
+  <!-- RESULTS -->
+  <div id="results"></div>
+
+</main>
+
+<script src="{{ url_for('static', filename='graph.js') }}"></script>
+<script>
+  let currentMode = 'max';
+  let nVars = 2;
+  let nCons = 3;
+
+  function setMode(m) {
+    currentMode = m;
+    document.getElementById('btn-max').classList.toggle('active', m === 'max');
+    document.getElementById('btn-min').classList.toggle('active', m === 'min');
+    document.getElementById('mode-label').textContent = m === 'max' ? 'Max' : 'Min';
+  }
+
+  function generateForm() {
+    nVars = parseInt(document.getElementById('n_vars').value);
+    nCons = parseInt(document.getElementById('n_cons').value);
+
+    // Objective row
+    let objHtml = '';
+    for (let i = 0; i < nVars; i++) {
+      objHtml += `<div class="term">
+        <input type="number" class="coeff-input" id="obj_${i}" value="0" step="any"/>
+        <span class="var-name">x<sub>${i+1}</sub></span>
+        ${i < nVars-1 ? '<span class="plus">+</span>' : ''}
+      </div>`;
+    }
+    document.getElementById('obj-inputs').innerHTML = objHtml;
+
+    // Constraints
+    let consHtml = '';
+    for (let i = 0; i < nCons; i++) {
+      consHtml += `<div class="constraint-row" id="con_row_${i}">
+        <span class="con-num">${i+1}.</span>`;
+      for (let j = 0; j < nVars; j++) {
+        consHtml += `<input type="number" class="coeff-input" id="con_${i}_${j}" value="0" step="any"/>
+          <span class="var-name">x<sub>${j+1}</sub></span>
+          ${j < nVars-1 ? '<span class="plus">+</span>' : ''}`;
+      }
+      consHtml += `
+        <select class="sign-select" id="sign_${i}">
+          <option value="<=">≤</option>
+          <option value=">=">≥</option>
+          <option value="=">=</option>
+        </select>
+        <input type="number" class="rhs-input" id="rhs_${i}" value="0" step="any"/>
+      </div>`;
+    }
+    document.getElementById('constraint-inputs').innerHTML = consHtml;
+
+    document.getElementById('problem-form').style.display = 'block';
+    document.getElementById('results').innerHTML = '';
+  }
+
+  function solveProblem() {
+    const objCoeffs = [];
+    for (let i = 0; i < nVars; i++) {
+      objCoeffs.push(parseFloat(document.getElementById(`obj_${i}`).value) || 0);
+    }
+
+    const constraints = [];
+    for (let i = 0; i < nCons; i++) {
+      const coeffs = [];
+      for (let j = 0; j < nVars; j++) {
+        coeffs.push(parseFloat(document.getElementById(`con_${i}_${j}`).value) || 0);
+      }
+      constraints.push({
+        coeffs,
+        sign: document.getElementById(`sign_${i}`).value,
+        rhs: parseFloat(document.getElementById(`rhs_${i}`).value) || 0
+      });
+    }
+
+    const payload = { mode: currentMode, n_vars: nVars, n_cons: nCons, obj_coeffs: objCoeffs, constraints };
+
+    document.getElementById('loading').style.display = 'flex';
+    document.getElementById('results').innerHTML = '';
+
+    fetch('/solve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    })
+    .then(r => r.json())
+    .then(data => {
+      document.getElementById('loading').style.display = 'none';
+      renderResults(data);
+    })
+    .catch(err => {
+      document.getElementById('loading').style.display = 'none';
+      document.getElementById('results').innerHTML = `<div class="error-box">Error: ${err}</div>`;
+    });
+  }
+
+  function renderResults(data) {
+    if (data.error) {
+      document.getElementById('results').innerHTML = `<div class="error-box">⚠️ ${data.error}</div>`;
+      return;
+    }
+
+    let html = '';
+
+    // Optimal solution banner
+    const mode = data.mode === 'max' ? 'Maximum' : 'Minimum';
+    const solEntries = Object.entries(data.solution).map(([k,v]) => `${k} = <strong>${v}</strong>`).join(',  ');
+    html += `
+      <div class="result-banner">
+        <div class="result-banner-inner">
+          <div class="result-title">Optimal Solution Found</div>
+          <div class="result-z">${mode} Z = <span class="z-value">${data.z_value}</span></div>
+          <div class="result-vars">${solEntries}</div>
+        </div>
+      </div>`;
+
+    // Steps
+    html += `<section class="card"><h2 class="card-title">Step-by-Step Solution</h2>`;
+    data.steps.forEach((step, idx) => {
+      html += `
+        <div class="step-block">
+          <div class="step-header">
+            <span class="step-badge">${idx + 1}</span>
+            <span class="step-title">${step.title}</span>
+          </div>
+          <p class="step-explanation">${step.explanation}</p>
+          ${step.tableau ? renderTableau(step.tableau, step.pivot) : ''}
+        </div>`;
+    });
+
+    if (data.messages && data.messages.length > 0) {
+      html += `<div class="messages">`;
+      data.messages.forEach(m => { html += `<p class="msg">${m}</p>`; });
+      html += `</div>`;
+    }
+    html += `</section>`;
+
+    // Graph (only for 2 variables)
+    if (data.corner_points && data.corner_points.length > 0) {
+      html += `
+        <section class="card">
+          <h2 class="card-title">Graphical Solution</h2>
+          <div class="graph-wrapper">
+            <canvas id="simplexGraph" width="620" height="480"></canvas>
+          </div>
+          <div id="corner-points-table"></div>
+        </section>`;
+    }
+
+    document.getElementById('results').innerHTML = html;
+    document.getElementById('results').scrollIntoView({ behavior: 'smooth' });
+
+    // Draw graph after DOM update
+    if (data.corner_points && data.corner_points.length > 0) {
+      setTimeout(() => {
+        drawSimplexGraph('simplexGraph', data, nVars, nCons);
+        renderCornerTable(data.corner_points, data.mode);
+      }, 50);
+    }
+  }
+
+  function renderTableau(t, pivot) {
+    let html = `<div class="tableau-wrap"><table class="simplex-table">`;
+    // Header
+    html += `<thead><tr><th class="basis-col">Basis</th>`;
+    t.headers.forEach(h => { html += `<th>${h}</th>`; });
+    html += `</tr></thead><tbody>`;
+    // Rows
+    t.rows.forEach((row, ri) => {
+      html += `<tr>`;
+      html += `<td class="basis-cell">${row.basis}</td>`;
+      row.values.forEach((v, ci) => {
+        const isP = pivot && ri === pivot.row && ci === pivot.col;
+        html += `<td class="${isP ? 'pivot-cell' : ''}">${v}</td>`;
+      });
+      html += `</tr>`;
+    });
+    // Obj row
+    html += `<tr class="obj-row"><td class="basis-cell">Z</td>`;
+    t.obj.values.forEach(v => { html += `<td>${v}</td>`; });
+    html += `</tr>`;
+    html += `</tbody></table></div>`;
+    return html;
+  }
+
+  function renderCornerTable(points, mode) {
+    const feasible = points.filter(p => p.feasible);
+    let html = `<h3 class="corner-title">Corner Points of the Feasible Region</h3>
+      <div class="tableau-wrap"><table class="simplex-table corner-table">
+      <thead><tr><th>Point</th><th>x₁</th><th>x₂</th><th>Z</th><th>Status</th></tr></thead><tbody>`;
+    feasible.forEach((p, i) => {
+      const label = String.fromCharCode(65 + i); // A, B, C…
+      html += `<tr class="${p.optimal ? 'optimal-row' : ''}">
+        <td>${label}</td><td>${p.x}</td><td>${p.y}</td><td>${p.z}</td>
+        <td>${p.optimal ? '⭐ Optimal' : ''}</td>
+      </tr>`;
+    });
+    html += `</tbody></table></div>`;
+    document.getElementById('corner-points-table').innerHTML = html;
+  }
+
+  // Auto-generate on load
+  window.onload = () => generateForm();
+</script>
+</body>
+</html>
